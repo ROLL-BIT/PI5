@@ -1,0 +1,96 @@
+╔══════════════════════════════════════════════════════════════════════╗
+║           SISTEMA DE ALIMENTAÇÃO (POWER DISTRIBUTION)                ║
+╚══════════════════════════════════════════════════════════════════════╝
+                                 
+ [ POWERBANK ] (Bateria)
+      │ 
+      ▼
+ [ MÓDULO USB TIPO-C PD/QC/AFC ] (Step-Up)
+      │ Saída: 9V DC
+      │
+      ├─────────────────────────────────────────┐
+      ▼                                         ▼
+ [ BASE DE EXPANSÃO ESP32 ]               [ CONVERSOR BUCK LM2596 ]
+  Recebe 9V no conector de energia.         Entrada (IN): 9V
+  Regulador interno converte para 5V.       Saída (OUT): 5V DC
+      │                                         │
+      ├─▶ Alimenta ESP32 DevKit                 └─▶ Alimenta APENAS O DRV8833
+      ├─▶ Alimenta MATRIZES 16x16                   (Motores isolados do sistema)
+      └─▶ Alimenta ENCODERS PCNT
+
+ * REGRA DE OURO: O GND da Base do ESP32 e o GND do LM2596 devem estar ligados!
+
+╔══════════════════════════════════════════════════════════════════════╗
+║          LAYOUT FÍSICO DA MATRIZ 16x16 (Roteamento em "C")           ║
+╠══════════════════════════════════════════════════════════════════════╣
+║ Ordem física do fio de dados (DIN -> DOUT): 1 -> 2 -> 3 -> 4         ║
+║ Na biblioteca MD_MAX72XX, a matriz inicial é o Device 3.             ║
+╚══════════════════════════════════════════════════════════════════════╝
+
+             ╔═════════════════════╦═════════════════════╗
+             ║                     ║                     ║
+             ║      MATRIZ 1       ║      MATRIZ 2       ║
+             ║     (Device 3)      ║     (Device 2)      ║
+             ║                     ║                     ║
+             ╠═════════════════════╬═════════════════════╣
+             ║                     ║                     ║
+             ║      MATRIZ 4       ║      MATRIZ 3       ║
+             ║     (Device 0)      ║     (Device 1)      ║
+             ║                     ║                     ║
+             ╚═════════════════════╩═════════════════════╝
+
+╔══════════════════════════════════════════════════════════════════════╗
+║               LIGAÇÃO EM CASCATA DAS 4 MATRIZES MAX7219              ║
+╚══════════════════════════════════════════════════════════════════════╝
+
+[SINAIS: ESP32 BASE]            [MATRIZ 1]               [MATRIZ 2]
+ Pino D14  [Amarelo] ━━━━━━━━━━▶  CS  ━━━━━━━━━━━━━━━━━━▶  CS
+ Pino D12  [Verde]   ━━━━━━━━━━▶  CLK ━━━━━━━━━━━━━━━━━━▶  CLK
+ Pino D27  [Laranja] ━━━━━━━━━━▶  DIN      (DOUT)━━━━━━━▶  DIN
+                                                           │
+[ENERGIA: ESP32 BASE]           ┌──────────────────────────┘
+ Pino V(5V)[Vermelho]━━━━━━━━━━▶│ VCC ━━━━━━━━━━━━━━━━━━▶  VCC
+ Pino G    [Preto]   ━━━━━━━━━━▶│ GND ━━━━━━━━━━━━━━━━━━▶  GND
+                                ▼
+[MATRIZ 4]                      [MATRIZ 3]
+ VCC  ◀━━━━━━━━━━━━━━━━━━━━━━━━━  VCC
+ GND  ◀━━━━━━━━━━━━━━━━━━━━━━━━━  GND
+ CS   ◀━━━━━━━━━━━━━━━━━━━━━━━━━  CS
+ CLK  ◀━━━━━━━━━━━━━━━━━━━━━━━━━  CLK
+ DIN  ◀━━━━━━━━━━━━━━━━━(DOUT)    DIN
+
+╔══════════════════════════════════════════════════════════════════════╗
+║               LIGAÇÃO DOS MOTORES E ENCODERS (CHASSI)                ║
+╚══════════════════════════════════════════════════════════════════════╝
+
+[SINAIS: ESP32 BASE]                    [DRV8833 - PONTE H]
+ Pino D33  [Preto]  ━━━━━━━━━━━━━━━━━━━▶  IN2 (Motor Dir - Trás)
+ Pino D32  [Marrom] ━━━━━━━━━━━━━━━━━━━▶  IN1 (Motor Dir - Frente)
+ Pino D26  [Cinza]  ━━━━━━━━━━━━━━━━━━━▶  IN4 (Motor Esq - Trás)
+ Pino D25  [Branco] ━━━━━━━━━━━━━━━━━━━▶  IN3 (Motor Esq - Frente)
+
+[ENERGIA: LM2596 - EXCLUSIVO]
+ Saída 5V  [Vermelho]━━━━━━━━━━━━━━━━━━▶  VCC / VM (Alimentação Motores)
+ GND Comum [Preto]   ━━━━━━━━━━━━━━━━━━▶  GND
+
+[SINAIS: ESP32 BASE]                    [ENCODERS PCNT]
+ Pino D34  [Sinal 1]━━━━━━━━━━━━━━━━━━━▶  OUT (Encoder Esquerdo)
+ Pino D35  [Sinal 2]━━━━━━━━━━━━━━━━━━━▶  OUT (Encoder Direito)
+
+[ENERGIA: ESP32 BASE]
+ Pino V(5V)[Vermelho]━━━━━━━━━━━━━━━━━━▶  VCC (Ambos os Encoders)
+ Pino G    [Preto]   ━━━━━━━━━━━━━━━━━━▶  GND (Ambos os Encoders)
+
+╔══════════════════════════════════════════════════════════════════════╗
+║          PROTOCOLO DE COMUNICAÇÃO FULL-DUPLEX (DUAS VIAS)            ║
+╚══════════════════════════════════════════════════════════════════════╝
+
+ [ PYTHON ] ════════════════ (Cabo USB) ════════════════▶ [ ESP32 ]
+  Envia 37 Bytes a cada 100ms:
+  ├─ Bytes [0 a 31]  : Desenho da Matriz 16x16
+  ├─ Bytes [32 a 35] : Direção e Velocidade dos Motores (L e R)
+  └─ Byte  [36]      : Comando Especial (1 = Zerar Odômetros, 0 = Normal)
+
+ [ ESP32 ]  ════════════════ (Cabo USB) ════════════════▶ [ PYTHON ]
+  Envia texto a cada 100ms (Telemetria):
+  └─ "ENC:12.50,13.00\n" (Distância Esquerda, Distância Direita)
